@@ -769,7 +769,7 @@ function reconstruirDados(){
       cultosTxt: r[11],
       cultos: parseCultos(r[11]),
       regional,
-      central: !!r[13],
+      central: String(r[13] || '').toUpperCase() === 'S',
       regra,
       busca: norm([r[0], cidade, r[6], r[7], SETORES[r[5]]].join(" "))
     });
@@ -1002,7 +1002,7 @@ function card(e,modo,ctx){
     <div class="row" role="button" tabindex="0" data-act="open" data-key="${key}" aria-expanded="${open}">
       <div class="when ${isCul?"culto":""}">${when}</div>
       <div class="info">
-        <div class="name">${esc((ig.nome||"").replace(/<\/?b>/gi,""))}${ig.central?'<span class="central">Central</span>':""}</div>
+        <div class="name">${esc((ig.nome||"").replace(/<\/?b>/gi,""))}${ig.central === true ? '<span class="central">Central</span>' : ""}</div>
         <div class="where">${esc(ig.cidade)} · ${SETORES[ig.setor]||""}${e.dist!=null?" · "+fmtKm(e.dist):""}</div>
         <div class="meta">${d&&modo!=="hora"?`<span class="pill ${rc}">${rt}</span>`:""}${tipoPill}${e.count>1?`<span class="pill">${e.count} eventos</span>`:""}</div>
       </div>
