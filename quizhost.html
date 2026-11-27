@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizSync · anfitrião</title>
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  :root{--bg:#0e1014;--card:#171a21;--line:#262a34;--text:#e9ebf1;--muted:#8b91a1;
+    --ok:#43e0a1;--bad:#ff6b6b;--warm:#ffb547;--accent:#7aa2ff;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  h1{margin:0;font-size:20px}h1 span{color:var(--muted);font-weight:500}
+  h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+  .status{font-size:13px;color:var(--muted)}.status.bad{color:var(--bad)}
+  main{display:grid;gap:16px;padding:16px;max-width:1200px;margin:0 auto;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+  .wide{grid-column:1/-1}
+  #qr{background:#fff;padding:12px;border-radius:10px;width:max-content;margin:0 auto 12px;min-height:264px;min-width:264px;display:grid;place-items:center;color:#555}
+  .code{text-align:center;font:600 18px ui-monospace,Menlo,monospace;letter-spacing:.05em}
+  #joinLink{display:block;text-align:center;color:var(--accent);font-size:12px;word-break:break-all;margin-top:6px}
+  input,select,textarea{width:100%;background:#0f1218;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+  textarea{min-height:90px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+  .hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+  button{font:inherit;font-weight:600;border:1px solid var(--line);background:#222632;color:var(--text);padding:10px 14px;border-radius:10px;cursor:pointer}
+  button.primary{background:var(--ok);border-color:var(--ok);color:#062a1c}
+  button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  ul{list-style:none;margin:0;padding:0}
+  #players li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+  #players li:last-child{border-bottom:0}
+  #players b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill{font-size:12px;padding:2px 9px;border-radius:99px;background:#262a34;color:var(--muted);white-space:nowrap}
+  .pill.ok{background:rgba(67,224,161,.14);color:var(--ok)}
+  .pill.warn{background:rgba(255,181,71,.14);color:var(--warm)}
+  .pill.bad{background:rgba(255,107,107,.14);color:var(--bad)}
+  .qbox{font-size:22px;font-weight:700;margin:0 0 8px}
+  .qmeta{font-size:13px;color:var(--muted);margin-bottom:14px;font-variant-numeric:tabular-nums}
+  .opts{display:grid;gap:8px}
+  .opt{display:grid;grid-template-columns:26px 1fr 80px;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#0f1218}
+  .opt b{font-size:14px}
+  .opt .count{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+  .opt.correct{border-color:var(--ok);background:rgba(67,224,161,.08)}
+  .opt.distractor{border-color:var(--bad);background:rgba(255,107,107,.06)}
+  .tableWrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+  th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:nth-child(2),td:nth-child(2){text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  td.score{font-weight:700;color:var(--ok)}
+  .bar{height:8px;background:#0f1218;border-radius:99px;overflow:hidden;margin-top:10px}
+  .bar>i{display:block;height:100%;width:0;background:var(--ok);transition:width .15s}
+  .toast{padding:10px 12px;border-radius:10px;background:#0f1218;border:1px solid var(--line);font-size:13px;color:var(--muted);margin-top:10px}
+  .toast.warn{border-color:var(--warm);color:var(--warm)}
+</style>
+</head>
+<body>
+<header>
+  <h1>QuizSync <span>· anfitrião</span></h1>
+  <div id="status" class="status">Conectando…</div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Entrada da turma</h2>
+    <div id="qr">Gerando…</div>
+    <div class="code" id="hostCode">—</div>
+    <a id="joinLink" target="_blank" rel="noopener"></a>
+    <p class="hint" id="fileWarn" hidden>⚠️ Esta página foi aberta como arquivo local. Celulares não abrem links <code>file://</code>. Sirva os dois arquivos via HTTPS (GitHub Pages, Netlify, etc.).</p>
+    <details style="margin-top:12px">
+      <summary style="cursor:pointer;font-size:13px;color:var(--muted)">URL do cliente</summary>
+      <input id="clientUrl" spellcheck="false" style="margin-top:8px">
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Jogadores <span id="count"></span></h2>
+    <ul id="players"><li class="empty" style="color:var(--muted);text-align:center;padding:24px 0">Aguardando alunos…</li></ul>
+  </section>
+
+  <section class="card wide">
+    <h2>Perguntas (JSON — edite antes de iniciar)</h2>
+    <textarea id="bank" spellcheck="false"></textarea>
+    <p class="hint">Cada pergunta: <code>{ q, options:[...], correct: índice, audio:{type,note,chord,ms}, answerMs }</code>. <code>audio.type</code> = <code>beep</code>, <code>note</code>, <code>chord</code> ou <code>none</code>. <code>answerMs</code> é a janela de resposta em ms (padrão 3000).</p>
+    <div class="buttons">
+      <button id="loadBankBtn">Carregar banco</button>
+      <button id="testAudioBtn">Testar áudio da pergunta 1</button>
+    </div>
+    <div id="bankMsg" class="toast" hidden></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Rodada <span id="roundNo"></span></h2>
+    <div class="qbox" id="qText">—</div>
+    <div class="qmeta" id="qMeta">Aguardando início</div>
+    <div class="opts" id="opts"></div>
+    <div class="bar"><i id="qBar"></i></div>
+    <div class="buttons">
+      <button id="startBtn" class="primary" disabled>Iniciar quiz</button>
+      <button id="revealBtn" hidden>Revelar e próxima</button>
+      <button id="endBtn" class="danger" hidden>Encerrar</button>
+    </div>
+    <div id="hint" class="toast" hidden></div>
+  </section>
+
+  <section class="card wide" id="rankCard" hidden>
+    <h2>Classificação · rodada <span id="rankRound"></span></h2>
+    <div class="tableWrap"><table id="rankTable"></table></div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = (s)=>document.querySelector(s);
+const esc = (s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v,d=0)=>(v==null||!isFinite(v))?'—':v.toFixed(d);
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+// ---- perguntas padrão (demonstração) ----
+const DEFAULT_BANK = [
+  { q:"Qual nota é esta?", options:["Dó (C4)","Ré (D4)","Mi (E4)","Sol (G4)"], correct:0, audio:{type:"note",note:"C4",ms:700}, answerMs:3000 },
+  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:0, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:3000 },
+  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:1, audio:{type:"chord",chord:["A3","C4","E4"],ms:900}, answerMs:3000 },
+  { q:"Quantas batidas você ouviu?", options:["2","3","4","5"], correct:2, audio:{type:"beep",ms:1400,beats:4}, answerMs:3500 },
+  { q:"A segunda nota é mais aguda ou mais grave?", options:["Mais aguda","Mais grave"], correct:0, audio:{type:"sequence",notes:["E4","C4"],ms:1200}, answerMs:3000 },
+  { q:"Qual intervalo é este?", options:["Terça maior","Quinta justa","Oitava"], correct:1, audio:{type:"sequence",notes:["C4","G4"],ms:1000}, answerMs:3000 },
+  { q:"Este é um acorde de Dó maior?", options:["Sim","Não"], correct:1, audio:{type:"chord",chord:["D4","F4","A4"],ms:900}, answerMs:3000 },
+  { q:"A nota é aguda ou grave?", options:["Aguda","Grave"], correct:0, audio:{type:"note",note:"A4",ms:600}, answerMs:2500 },
+  { q:"Quantas notas no acorde?", options:["2","3","4"], correct:1, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:3000 },
+  { q:"Ritmo: quantos cliques?", options:["3","4","5","6"], correct:0, audio:{type:"beep",ms:1200,beats:3}, answerMs:3500 },
+];
+
+const NOTE_FREQ = {"C3":130.81,"D3":146.83,"E3":164.81,"F3":174.61,"G3":196,"A3":220,"B3":246.94,
+  "C4":261.63,"D4":293.66,"E4":329.63,"F4":349.23,"G4":392,"A4":440,"B4":493.88,
+  "C5":523.25,"D5":587.33,"E5":659.25};
+
+// ---- estado ----
+const clients = new Map();  // peerId -> {id,conn,name,synced,offset,rtt,answers:Map(roundNo->{idx,reactionMs})}
+let peer=null, hostId=null, audioCtx=null, master=null;
+let bank = JSON.parse(JSON.stringify(DEFAULT_BANK));
+let phase = 'lobby'; // lobby|running|revealing|done
+let current = null;  // {idx, startTime, answerMs, correct, seen:Set<peerId>, timer}
+let scores = new Map(); // peerId -> {correct, total, sumReaction}
+let qIndex = 0;
+
+// ---- rede ----
+function makeId(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return 'quiz-'+s;}
+function setStatus(t,bad){const e=$('#status');e.textContent=t;e.className=bad?'status bad':'status';}
+function send(conn,msg){try{if(conn&&conn.open)conn.send(msg);}catch(e){}}
+
+function initPeer(){
+  hostId=makeId();
+  peer=new Peer(hostId,{debug:1});
+  peer.on('open',()=>{setStatus('Pronto — alunos podem entrar');updateQR();});
+  peer.on('connection',onConnection);
+  peer.on('disconnected',()=>{setStatus('Reconectando…',true);setTimeout(()=>{try{if(!peer.destroyed)peer.reconnect();}catch(e){}},1500);});
+  peer.on('error',(err)=>{console.warn(err);
+    if(err.type==='unavailable-id'){peer.destroy();initPeer();return;}
+    if(err.type==='peer-unavailable')return;
+    setStatus('Erro de rede: '+err.type,true);
+  });
+}
+
+function onConnection(conn){
+  conn.on('open',()=>{
+    clients.set(conn.peer,{id:conn.peer,conn,name:'Aluno',synced:false,offset:0,rtt:null,answers:new Map()});
+    send(conn,{type:'welcome'});
+    renderPlayers();updateButtons();
+  });
+  conn.on('data',(m)=>onData(conn,m));
+  conn.on('close',()=>{clients.delete(conn.peer);renderPlayers();updateButtons();});
+  conn.on('error',(e)=>console.warn(e));
+}
+
+function onData(conn,m){
+  if(!m||typeof m!=='object')return;
+  if(m.type==='ping'){conn.send({type:'pong',id:m.id,t1:performance.now()});return;}
+  const c=clients.get(conn.peer); if(!c)return;
+  switch(m.type){
+    case 'hello':
+      c.name=String(m.name||'Aluno').slice(0,24);
+      renderPlayers();updateButtons();break;
+    case 'synced':
+      c.synced=true;c.offset=+m.offset;c.rtt=+m.rtt;
+      renderPlayers();updateButtons();break;
+    case 'answer':{
+      if(!current)return;
+      const round = current.idx;
+      if(current.seen.has(c.id))return;         // 1 resposta por pergunta
+      current.seen.add(c.id);
+      c.answers.set(round,{idx:+m.idx,reactionMs:+m.reactionMs});
+      scores.set(c.id, updateScore(c.id));
+      renderPlayers();
+      renderOpts();
+      maybeAutoReveal();
+      break;
+    }
+  }
+}
+
+// ---- QR ----
+function defaultClientUrl(){try{return new URL('quizaluno.html',location.href).href;}catch(e){return 'quizaluno.html';}}
+function joinUrl(){const base=$('#clientUrl').value.trim()||defaultClientUrl();
+  try{const u=new URL(base,location.href);u.searchParams.set('host',hostId);return u.href;}
+  catch(e){return base+(base.includes('?')?'&':'?')+'host='+encodeURIComponent(hostId);}}
+function updateQR(){
+  if(!hostId||!peer||!peer.open)return;
+  const url=joinUrl(),el=$('#qr');el.innerHTML='';
+  new QRCode(el,{text:url,width:240,height:240,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+  $('#joinLink').href=url;$('#joinLink').textContent=url;$('#hostCode').textContent=hostId;
+}
+
+// ---- áudio ----
+async function ensureAudio(){
+  if(!audioCtx){
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    master=audioCtx.createGain();master.gain.value=0.9;master.connect(audioCtx.destination);
+    const b=audioCtx.createBuffer(1,1,22050),src=audioCtx.createBufferSource();
+    src.buffer=b;src.connect(audioCtx.destination);src.start(0);
+  }
+  if(audioCtx.state!=='running')await audioCtx.resume();
+}
+function tone(freq,when,dur,type='sine',gain=0.5){
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type=type;o.frequency.setValueAtTime(freq,when);
+  g.gain.setValueAtTime(0.0001,when);
+  g.gain.exponentialRampToValueAtTime(gain,when+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
+  o.connect(g).connect(master);o.start(when);o.stop(when+dur+0.05);
+}
+// Toca a pergunta atual; retorna o AudioContext time do primeiro som
+async function playQuestionAudio(a){
+  await ensureAudio();
+  const t0 = audioCtx.currentTime + 0.08;
+  if(!a||a.type==='none')return t0;
+  const ms=(a.ms||700)/1000;
+  if(a.type==='beep'){
+    const beats=a.beats||1;
+    for(let i=0;i<beats;i++) tone(1000,t0+i*ms,0.08,'square',0.35);
+  }else if(a.type==='note'){
+    const f=NOTE_FREQ[a.note]||440;
+    tone(f,t0,ms,'sine',0.6);
+  }else if(a.type==='chord'){
+    const fs=(a.chord||['C4','E4','G4']).map(n=>NOTE_FREQ[n]||440);
+    fs.forEach(f=>tone(f,t0,ms,'sine',0.35));
+  }else if(a.type==='sequence'){
+    const ns=a.notes||['C4','E4'];
+    ns.forEach((n,i)=>tone(NOTE_FREQ[n]||440,t0+i*ms/ns.length,ms/ns.length,'sine',0.6));
+  }
+  return t0;
+}
+
+// ---- fluxo do quiz ----
+function updateScore(id){
+  const c=clients.get(id); if(!c)return {correct:0,total:0,sumReaction:0};
+  let correct=0,sumR=0,total=0;
+  for(const q of bank){
+    // nada — recalcular abaixo
+  }
+  return {correct,sumReaction:sumR,total};
+}
+// (a versão acima é stub; cálculo real abaixo)
+
+function computeScores(){
+  scores.clear();
+  for(const c of clients.values()){
+    let correct=0,sumR=0,total=0;
+    for(let i=0;i<bank.length;i++){
+      const ans=c.answers.get(i);
+      if(!ans)continue;
+      total++;
+      if(ans.idx===bank[i].correct){correct++;sumR+=ans.reactionMs||0;}
+    }
+    scores.set(c.id,{correct,total,sumReaction:sumR});
+  }
+}
+
+function loadBank(){
+  try{
+    const v=JSON.parse($('#bank').value);
+    if(!Array.isArray(v)||!v.length)throw new Error('array vazio');
+    for(const q of v){
+      if(!q.q||!Array.isArray(q.options)||typeof q.correct!=='number')throw new Error('pergunta inválida');
+      if(q.correct<0||q.correct>=q.options.length)throw new Error('correct fora do intervalo');
+    }
+    bank=v;qIndex=0;
+    $('#bankMsg').hidden=false;$('#bankMsg').className='toast';
+    $('#bankMsg').textContent=`Banco carregado: ${bank.length} perguntas.`;
+    updateButtons();
+  }catch(e){
+    $('#bankMsg').hidden=false;$('#bankMsg').className='toast warn';
+    $('#bankMsg').textContent='Erro no JSON: '+e.message;
+  }
+}
+
+async function startQuiz(){
+  if(phase!=='lobby'&&phase!=='done')return;
+  await ensureAudio();
+  computeScores();
+  qIndex=0;
+  $('#rankCard').hidden=true;
+  $('#roundNo').textContent='· '+bank.length+' perguntas';
+  phase='running';
+  updateButtons();
+  await nextQuestion();
+}
+
+async function nextQuestion(){
+  if(qIndex>=bank.length){finishQuiz();return;}
+  const q=bank[qIndex];
+  const answerMs=clamp(+q.answerMs||3000,500,15000);
+  current={idx:qIndex,answerMs,correct:q.correct,seen:new Set(),timer:null,startTime:0};
+  // Toca o áudio e usa o timestamp do AudioContext convertido p/ performance.now
+  const acStart=await playQuestionAudio(q.audio);
+  // Converte acStart (AudioContext time) -> performance.now
+  const ts=audioCtx.getOutputTimestamp?audioCtx.getOutputTimestamp():null;
+  let pStart=performance.now();
+  if(ts&&ts.contextTime>0&&ts.performanceTime>0){
+    pStart=ts.performanceTime+(acStart-ts.contextTime)*1000;
+  }
+  current.startTime=pStart;
+  // Envia a pergunta aos alunos (sem áudio — eles ouvem pelo alto-falante)
+  const payload={type:'question',round:qIndex,startTime:pStart,answerMs,
+    options:q.options.map(o=>o),index:qIndex,total:bank.length};
+  for(const c of clients.values()){
+    if(c.synced)send(c.conn,payload);
+  }
+  renderQuestion(q,answerMs,pStart);
+  // Fecha a janela
+  clearTimeout(current.timer);
+  current.timer=setTimeout(()=>{ if(phase==='running') reveal(); },answerMs+200);
+}
+
+function renderQuestion(q,answerMs,pStart){
+  $('#qText').textContent=`${qIndex+1}/${bank.length} · ${q.q}`;
+  const audioDesc = q.audio&&q.audio.type&&q.audio.type!=='none' ? '🔊 som toca agora' : 'sem áudio';
+  $('#qMeta').textContent=`${audioDesc} · janela de resposta ${Math.round(answerMs/1000)}s · ${current.seen.size} resposta(s)`;
+  renderOpts();
+  animateBar(answerMs,pStart);
+  $('#revealBtn').hidden=false;
+  $('#startBtn').disabled=true;
+}
+
+function renderOpts(){
+  const q=bank[current.idx];
+  const counts=new Array(q.options.length).fill(0);
+  for(const c of clients.values()){
+    const a=c.answers.get(current.idx);
+    if(a&&a.idx>=0&&a.idx<counts.length)counts[a.idx]++;
+  }
+  const total=counts.reduce((s,x)=>s+x,0)||1;
+  $('#opts').innerHTML=q.options.map((o,i)=>{
+    const pct=Math.round(100*counts[i]/total);
+    const cls=phase==='revealing'?(i===q.correct?' correct':' distractor'):'';
+    return `<div class="opt${cls}">
+      <b>${String.fromCharCode(65+i)}</b>
+      <div>${esc(o)}</div>
+      <div class="count">${counts[i]} (${pct}%)</div>
+    </div>`;
+  }).join('');
+}
+
+function animateBar(answerMs,pStart){
+  const start=performance.now();
+  const end=pStart+answerMs;
+  function tick(){
+    if(!current)return;
+    const now=performance.now();
+    const p=clamp((now-pStart)/answerMs,0,1);
+    $('#qBar').style.width=(p*100).toFixed(2)+'%';
+    if(now<end&&phase==='running')requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function maybeAutoReveal(){ /* opcional: revelar quando todos responderem */ }
+
+async function reveal(){
+  if(phase!=='running'||!current)return;
+  phase='revealing';
+  clearTimeout(current.timer);
+  renderOpts();
+  computeScores();
+  renderPlayers();
+  // Envia o gabarito para os alunos (para feedback imediato)
+  const q=bank[current.idx];
+  for(const c of clients.values()){
+    if(c.synced)send(c.conn,{type:'reveal',round:current.idx,correct:q.correct});
+  }
+  $('#revealBtn').textContent='Próxima pergunta';
+  $('#revealBtn').onclick=()=>{
+    $('#revealBtn').textContent='Revelar e próxima';
+    $('#revealBtn').onclick=reveal;
+    if(qIndex+1>=bank.length){finishQuiz();}else{qIndex++;phase='running';nextQuestion();}
+  };
+  updateButtons();
+}
+
+function finishQuiz(){
+  phase='done';
+  clearTimeout(current&&current.timer);
+  computeScores();
+  renderRank();
+  $('#rankCard').hidden=false;
+  $('#rankRound').textContent=bank.length+' perguntas';
+  const ranking=buildRanking();
+  for(const c of clients.values()){
+    if(c.synced){
+      const r=ranking.find(x=>x.id===c.id);
+      if(r)send(c.conn,{type:'final',score:r.score,correct:r.correct,total:r.total,rank:r.rank,of:ranking.length,avgReaction:r.avgReaction});
+    }
+  }
+  updateButtons();
+}
+
+function buildRanking(){
+  computeScores();
+  const rows=[];
+  for(const c of clients.values()){
+    const s=scores.get(c.id)||{correct:0,total:0,sumReaction:0};
+    if(s.total===0)continue;
+    const score=s.correct;
+    const avgReaction=s.correct?Math.round(s.sumReaction/s.correct):null;
+    rows.push({id:c.id,name:c.name,score,correct:s.correct,total:s.total,avgReaction});
+  }
+  rows.sort((a,b)=>b.score-a.score||(a.avgReaction??1e9)-(b.avgReaction??1e9));
+  rows.forEach((r,i)=>r.rank=i+1);
+  return rows;
+}
+
+function renderRank(){
+  const rows=buildRanking();
+  const head='<tr><th>#</th><th>Aluno</th><th>Acertos</th><th>Nota</th><th>Reação média</th></tr>';
+  const body=rows.map(r=>`<tr><td>${r.rank}</td><td>${esc(r.name)}</td>
+    <td>${r.correct}/${r.total}</td>
+    <td class="score">${fmt(100*r.correct/Math.max(1,r.total))}</td>
+    <td>${r.avgReaction==null?'—':r.avgReaction+' ms'}</td></tr>`).join('');
+  $('#rankTable').innerHTML=head+body;
+}
+
+// ---- interface ----
+function renderPlayers(){
+  const list=[...clients.values()];
+  $('#count').textContent=list.length?`(${list.length})`:'';
+  const ul=$('#players');
+  if(!list.length){ul.innerHTML='<li class="empty" style="color:var(--muted);text-align:center;padding:24px 0">Aguardando alunos…</li>';}
+  else{
+    ul.innerHTML=list.map(c=>{
+      const s=scores.get(c.id)||{correct:0,total:0};
+      const st=c.synced
+        ? `<span class="pill ok">ok ±${fmt((c.rtt||0)/2,1)}ms</span>`
+        : `<span class="pill warn">sincronizando…</span>`;
+      return `<li><b>${esc(c.name)}</b><span class="pill">${s.correct} acertos</span>${st}</li>`;
+    }).join('');
+  }
+  updateButtons();
+}
+
+function updateButtons(){
+  const list=[...clients.values()];
+  const synced=list.filter(c=>c.synced).length;
+  const idle=phase==='lobby'||phase==='done';
+  $('#startBtn').disabled=!idle||synced===0;
+  $('#startBtn').textContent=phase==='done'?'Jogar de novo':'Iniciar quiz';
+  $('#endBtn').hidden=idle;
+  $('#revealBtn').hidden=!(phase==='running'||phase==='revealing');
+  if(idle&&current){$('#qText').textContent='—';$('#qMeta').textContent='Aguardando início';$('#opts').innerHTML='';$('#qBar').style.width='0';}
+}
+
+// ---- inicialização ----
+$('#bank').value=JSON.stringify(DEFAULT_BANK,null,2);
+$('#clientUrl').value=defaultClientUrl();
+$('#fileWarn').hidden=location.protocol!=='file:';
+$('#loadBankBtn').onclick=loadBank;
+$('#testAudioBtn').onclick=async()=>{await ensureAudio();playQuestionAudio(bank[0].audio);};
+$('#startBtn').onclick=startQuiz;
+$('#revealBtn').onclick=reveal;
+$('#endBtn').onclick=finishQuiz;
+$('#clientUrl').addEventListener('change',updateQR);
+
+if(typeof Peer==='undefined')setStatus('PeerJS não carregou — verifique a internet',true);
+else initPeer();
+</script>
+</body>
+</html>

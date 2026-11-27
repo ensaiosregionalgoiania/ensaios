@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e1014">
+<title>QuizSync</title>
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<style>
+  :root{--bg:#0e1014;--card:#171a21;--line:#262a34;--text:#e9ebf1;--muted:#8b91a1;
+    --ok:#43e0a1;--bad:#ff6b6b;--warm:#ffb547;--accent:#7aa2ff;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+  .screen{min-height:100%;padding:24px 20px calc(24px + env(safe-area-inset-bottom));
+    max-width:520px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;gap:16px}
+  .screen[hidden]{display:none}
+  h1{margin:0;font
