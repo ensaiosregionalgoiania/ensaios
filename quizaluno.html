@@ -142,17 +142,20 @@ const fmt = (v,d=0)=>(v==null||!isFinite(v))?'—':v.toFixed(d);
 const params = new URLSearchParams(location.search);
 
 let peer=null, conn=null, myName='';
-let offset=0, rttBest=null;   // offset = relógioDoHost - meuRelógio (ms)
+let offset=0, rttBest=null;
 let syncing=false, resyncQueued=false, pingSeq=0;
 const pending=new Map();
-let round=null;               // {round, startLocal, answerMs, options, answered, index, total}
-let finishTimer=null, connectTimer=null;
+let round=null;
+let connectTimer=null;
+let lastAnswerIdx=null;
+let barRAF=0;
 
 function show(id){for(const s of document.querySelectorAll('.screen'))s.hidden=s.id!==id;}
 function store(k,v){try{localStorage.setItem(k,v);}catch(e){}}
 function load(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function setJoinMsg(t,bad){const m=$('#joinMsg');m.textContent=t;m.className='msg'+(bad?' bad':'');}
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* ---------- conexão ---------- */
 function join(){
@@ -202,7 +205,7 @@ function wireConn(c){
   c.on('close',()=>{ if(c===conn)lost(); });
   c.on('error',(e)=>console.warn('conn erro',e));
 }
-function lost(){clearTimeout(finishTimer);round=null;conn=null;show('lost');}
+function lost(){round=null;conn=null;show('lost');}
 function send(msg){try{if(conn&&conn.open)conn.send(msg);}catch(e){}}
 
 function onData(m){
@@ -221,7 +224,7 @@ function onData(m){
   }
 }
 
-/* ---------- sincronização (NTP-style) ---------- */
+/* ---------- sincronização ---------- */
 function pingOnce(){
   return new Promise((res)=>{
     const id=++pingSeq,t0=performance.now();
@@ -260,13 +263,13 @@ function setLobby(t){$('#lobbyMsg').textContent=t;}
 
 /* ---------- pergunta ---------- */
 function onQuestion(m){
-  // m.startTime é performance.now do HOST; convertemos para o nosso relógio
   const startLocal = m.startTime - offset;
   round={
     round:m.round, startLocal, answerMs:m.answerMs, options:m.options,
-    correct:null, answered:false, index:m.index, total:m.total
+    correct:null, answered:false, index:m.index, total:m.total, attempt:m.attempt||1
   };
-  $('#progress').textContent=`Pergunta ${m.index+1} de ${m.total}`;
+  lastAnswerIdx=null;
+  $('#progress').textContent=`Pergunta ${m.index+1} de ${m.total}${m.attempt>1?` · tentativa ${m.attempt}`:''}`;
   $('#question').textContent='Ouça o som e toque na resposta…';
   const opts=$('#opts');opts.innerHTML='';
   m.options.forEach((o,i)=>{
@@ -278,13 +281,10 @@ function onQuestion(m){
   });
   show('play');
   keepAwake();
-  // barra de tempo
   cancelAnimationFrame(barRAF);
   barRAF=requestAnimationFrame(barTick);
 }
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
-let barRAF=0;
 function barTick(){
   if(!round){$('#timerBar').style.width='0';return;}
   const now=performance.now();
@@ -294,45 +294,43 @@ function barTick(){
   else if(!round.answered)lockOptions();
 }
 function lockOptions(){
-  document.querySelectorAll('#opts .opt').forEach(b=>b.disabled=true);
+  document.querySelectorAll('#opts .opt').forEach(b=>{ if(!b.classList.contains('chosen'))b.disabled=true; });
 }
 
 function answer(idx){
   if(!round||round.answered)return;
   round.answered=true;
+  lastAnswerIdx=idx;
   const reactionMs=Math.max(0, performance.now()-round.startLocal);
-  // marca visualmente
   document.querySelectorAll('#opts .opt').forEach(b=>{
     b.disabled=true;
     if(+b.dataset.idx===idx)b.classList.add('chosen');
   });
-  send({type:'answer',round:round.round,idx,reactionMs});
+  send({type:'answer',round:round.round,idx,reactionMs,attempt:round.attempt});
   if(navigator.vibrate){try{navigator.vibrate(15);}catch(e){}}
 }
 
 function onReveal(m){
   if(!round||m.round!==round.round)return;
   round.correct=m.correct;
+  // Marca gabarito; só destaca "errado" quem efetivamente respondeu.
   document.querySelectorAll('#opts .opt').forEach(b=>{
     const i=+b.dataset.idx;
     b.classList.remove('chosen');
     if(i===m.correct)b.classList.add('correct');
-    else if(i===answerIdxFromState(b))b.classList.add('wrong');
+    else if(lastAnswerIdx!=null && i===lastAnswerIdx)b.classList.add('wrong');
+    b.disabled=true;
   });
-  const ok = lastAnswerIdx===m.correct;
-  showFeedback(ok?'Acertou!':'Errou', ok?'ok':'bad');
+  if(lastAnswerIdx==null) showFeedback('Tempo esgotado','warm');
+  else if(lastAnswerIdx===m.correct) showFeedback('Acertou!','ok');
+  else showFeedback('Errou','bad');
 }
-let lastAnswerIdx=null;
-// guarda o índice escolhido para o reveal acertar a marcação
-const _answer=answer;
-answer=function(idx){ lastAnswerIdx=idx; _answer(idx); };
-function answerIdxFromState(b){ return +b.dataset.idx===lastAnswerIdx?+b.dataset.idx:-1; }
 
 function showFeedback(text,kind){
   const f=document.createElement('div');
   f.className='feedback '+kind;f.textContent=text;
   document.body.appendChild(f);
-  setTimeout(()=>f.remove(),1200);
+  setTimeout(()=>f.remove(),1300);
 }
 
 /* ---------- resultado final ---------- */

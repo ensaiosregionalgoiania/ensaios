@@ -103,6 +103,8 @@
     <div class="bar"><i id="qBar"></i></div>
     <div class="buttons">
       <button id="startBtn" class="primary" disabled>Iniciar quiz</button>
+      <button id="repeatBtn" hidden>🔁 Repetir som</button>
+
       <button id="revealBtn" hidden>Revelar e próxima</button>
       <button id="endBtn" class="danger" hidden>Encerrar e classificar</button>
     </div>
@@ -123,28 +125,28 @@ const fmt = (v,d=0)=>(v==null||!isFinite(v))?'—':v.toFixed(d);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 const DEFAULT_BANK = [
-  { q:"Qual nota é esta?", options:["Dó (C4)","Ré (D4)","Mi (E4)","Sol (G4)"], correct:0, audio:{type:"note",note:"C4",ms:700}, answerMs:3000 },
-  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:0, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:3000 },
-  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:1, audio:{type:"chord",chord:["A3","C4","E4"],ms:900}, answerMs:3000 },
-  { q:"Quantas batidas você ouviu?", options:["2","3","4","5"], correct:2, audio:{type:"beep",ms:1400,beats:4}, answerMs:3500 },
-  { q:"A segunda nota é mais aguda ou mais grave?", options:["Mais aguda","Mais grave"], correct:1, audio:{type:"sequence",notes:["E4","C4"],ms:1200}, answerMs:3000 },
-  { q:"Qual intervalo é este?", options:["Terça maior","Quinta justa","Oitava"], correct:1, audio:{type:"sequence",notes:["C4","G4"],ms:1000}, answerMs:3000 },
-  { q:"Este é um acorde de Dó maior?", options:["Sim","Não"], correct:1, audio:{type:"chord",chord:["D4","F4","A4"],ms:900}, answerMs:3000 },
-  { q:"A nota é aguda ou grave?", options:["Aguda","Grave"], correct:0, audio:{type:"note",note:"A4",ms:600}, answerMs:2500 },
-  { q:"Quantas notas no acorde?", options:["2","3","4"], correct:1, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:3000 },
-  { q:"Ritmo: quantos cliques?", options:["3","4","5","6"], correct:0, audio:{type:"beep",ms:1200,beats:3}, answerMs:3500 },
+  { q:"Qual nota é esta?", options:["Dó (C4)","Ré (D4)","Mi (E4)","Sol (G4)"], correct:0, audio:{type:"note",note:"C4",ms:700}, answerMs:4000 },
+  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:0, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:4000 },
+  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:1, audio:{type:"chord",chord:["A3","C4","E4"],ms:900}, answerMs:4000 },
+  { q:"Quantas batidas você ouviu?", options:["2","3","4","5"], correct:2, audio:{type:"beep",ms:1400,beats:4}, answerMs:4500 },
+  { q:"A segunda nota é mais aguda ou mais grave?", options:["Mais aguda","Mais grave"], correct:1, audio:{type:"sequence",notes:["E4","C4"],ms:1200}, answerMs:4000 },
+  { q:"Qual intervalo é este?", options:["Terça maior","Quinta justa","Oitava"], correct:1, audio:{type:"sequence",notes:["C4","G4"],ms:1000}, answerMs:4000 },
+  { q:"Este é um acorde de Dó maior?", options:["Sim","Não"], correct:1, audio:{type:"chord",chord:["D4","F4","A4"],ms:900}, answerMs:4000 },
+  { q:"A nota é aguda ou grave?", options:["Aguda","Grave"], correct:0, audio:{type:"note",note:"A4",ms:600}, answerMs:3500 },
+  { q:"Quantas notas no acorde?", options:["2","3","4"], correct:1, audio:{type:"chord",chord:["C4","E4","G4"],ms:900}, answerMs:4000 },
+  { q:"Ritmo: quantos cliques?", options:["3","4","5","6"], correct:0, audio:{type:"beep",ms:1200,beats:3}, answerMs:4500 },
 ];
 
 const NOTE_FREQ = {"C3":130.81,"D3":146.83,"E3":164.81,"F3":174.61,"G3":196,"A3":220,"B3":246.94,
   "C4":261.63,"D4":293.66,"E4":329.63,"F4":349.23,"G4":392,"A4":440,"B4":493.88,
   "C5":523.25,"D5":587.33,"E5":659.25};
 
-const clients = new Map();  // peerId -> {id,conn,name,synced,offset,rtt,answers:Map(idx->{idx,reactionMs})}
+const clients = new Map();
 let peer=null, hostId=null, audioCtx=null, master=null;
 let bank = JSON.parse(JSON.stringify(DEFAULT_BANK));
 let phase = 'lobby';        // lobby | running | revealing | done
-let current = null;         // {idx,startTime,answerMs,correct,seen:Set,timer}
-let scores = new Map();     // peerId -> {correct,total,sumReaction}
+let current = null;         // {idx,startTime,answerMs,correct,seen:Set,timer,attempt}
+let scores = new Map();
 let qIndex = 0;
 
 /* ---------- rede ---------- */
@@ -189,12 +191,16 @@ function onData(conn,m){
       renderPlayers();break;
     case 'answer':{
       if(!current)return;
-      if(current.seen.has(c.id))return;        // 1 resposta por pergunta
+      const q=bank[current.idx];
+      if(!q)return;
+      // Aceita enquanto a pergunta estiver ativa (running OU revealing), e
+      // só descarta se o aluno já respondeu essa pergunta nessa tentativa.
+      if(current.seen.has(c.id))return;
       const idx=Number(m.idx);
-      if(!Number.isInteger(idx)||idx<0||idx>=bank[current.idx].options.length)return;
+      if(!Number.isInteger(idx)||idx<0||idx>=q.options.length)return;
       current.seen.add(c.id);
       c.answers.set(current.idx,{idx,reactionMs:Math.max(0,Number(m.reactionMs)||0)});
-      if(phase==='running')renderOpts();
+      if(phase==='running'||phase==='revealing')renderOpts();
       break;
     }
   }
@@ -232,7 +238,6 @@ function tone(freq,when,dur,type='sine',gain=0.5){
   g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
   o.connect(g).connect(master);o.start(when);o.stop(when+dur+0.05);
 }
-// Agenda o áudio da pergunta; retorna o tempo (em performance.now) do primeiro som.
 async function playQuestionAudio(a){
   await ensureAudio();
   const acStart = audioCtx.currentTime + 0.08;
@@ -250,7 +255,6 @@ async function playQuestionAudio(a){
       ns.forEach((n,i)=>tone(NOTE_FREQ[n]||440,acStart+i*ms/ns.length,ms/ns.length,'sine',0.6));
     }
   }
-  // Converte acStart (AudioContext time) → performance.now
   const ts = audioCtx.getOutputTimestamp ? audioCtx.getOutputTimestamp() : null;
   if(ts && ts.contextTime>0 && ts.performanceTime>0){
     return ts.performanceTime + (acStart - ts.contextTime)*1000;
@@ -307,19 +311,44 @@ async function startQuiz(){
 async function nextQuestion(){
   if(qIndex>=bank.length){finishQuiz();return;}
   const q=bank[qIndex];
-  const answerMs=clamp(+q.answerMs||3000,500,15000);
-  current={idx:qIndex,answerMs,correct:q.correct,seen:new Set(),timer:null,startTime:0};
+  const answerMs=clamp(+q.answerMs||4000,500,15000);
+  current={idx:qIndex,answerMs,correct:q.correct,seen:new Set(),timer:null,startTime:0,attempt:(current&&current.idx===qIndex?current.attempt+1:1)};
   const pStart=await playQuestionAudio(q.audio);
   current.startTime=pStart;
-  // Envia para todos os sincronizados
   for(const c of clients.values()){
     if(c.synced)send(c.conn,{type:'question',round:qIndex,startTime:pStart,answerMs,index:qIndex,total:bank.length,
-      options:q.options.slice()});
+      options:q.options.slice(),attempt:current.attempt});
   }
   renderQuestion(q,answerMs);
-  // Fecha a janela
   clearTimeout(current.timer);
   current.timer=setTimeout(()=>{ if(phase==='running')reveal(); }, answerMs+250);
+}
+
+/* Repete a pergunta atual: toca o som de novo, reabre a janela e libera
+   todos os alunos para responderem outra vez. */
+async function repeatQuestion(){
+  if(!current)return;
+  if(phase!=='running'&&phase!=='revealing')return;
+  const q=bank[current.idx];
+  if(!q)return;
+  phase='running';
+  // nova tentativa: limpa quem já tinha respondido para esta pergunta
+  for(const c of clients.values()) c.answers.delete(current.idx);
+  current.seen=new Set();
+  current.answerMs=clamp(+q.answerMs||4000,500,15000);
+  current.attempt++;
+  const pStart=await playQuestionAudio(q.audio);
+  current.startTime=pStart;
+  for(const c of clients.values()){
+    if(c.synced)send(c.conn,{type:'question',round:current.idx,startTime:pStart,answerMs:current.answerMs,
+      index:current.idx,total:bank.length,options:q.options.slice(),attempt:current.attempt});
+  }
+  clearTimeout(current.timer);
+  current.timer=setTimeout(()=>{ if(phase==='running')reveal(); }, current.answerMs+250);
+  renderQuestion(q,current.answerMs);
+  computeScores();
+  renderPlayers();
+  updateButtons();
 }
 
 function renderQuestion(q,answerMs){
@@ -328,6 +357,7 @@ function renderQuestion(q,answerMs){
   renderOpts();
   $('#revealBtn').hidden=false;
   $('#startBtn').disabled=true;
+  updateButtons();
 }
 
 function renderOpts(){
@@ -338,8 +368,9 @@ function renderOpts(){
     if(a&&a.idx>=0&&a.idx<counts.length)counts[a.idx]++;
   }
   const total=counts.reduce((s,x)=>s+x,0)||1;
+  const totalPlayers=[...clients.values()].filter(c=>c.synced).length;
   $('#qMeta').textContent=
-    `${current.seen.size} resposta(s) · janela ${Math.round(current.answerMs/1000)}s · ${phase==='revealing'?'revelado':'recebendo'}`;
+    `${current.seen.size}/${totalPlayers} responderam · janela ${Math.round(current.answerMs/1000)}s · ${phase==='revealing'?'revelado':'recebendo'} · tentativa ${current.attempt}`;
   $('#opts').innerHTML=q.options.map((o,i)=>{
     const pct=Math.round(100*counts[i]/total);
     const cls=phase==='revealing'?(i===q.correct?' correct':' distractor'):'';
@@ -348,7 +379,6 @@ function renderOpts(){
   }).join('');
 }
 
-// barra animada
 (function barLoop(){
   requestAnimationFrame(barLoop);
   if(!current||phase!=='running'){$('#qBar').style.width='0';return;}
@@ -364,7 +394,7 @@ function reveal(){
   renderPlayers();
   const q=bank[current.idx];
   for(const c of clients.values()){
-    if(c.synced)send(c.conn,{type:'reveal',round:current.idx,correct:q.correct});
+    if(c.synced)send(c.conn,{type:'reveal',round:current.idx,correct:q.correct,attempt:current.attempt});
   }
   renderOpts();
   $('#revealBtn').textContent=(qIndex+1>=bank.length)?'Ver classificação':'Próxima pergunta';
@@ -446,6 +476,8 @@ function updateButtons(){
   $('#startBtn').textContent=phase==='done'?'Jogar de novo':'Iniciar quiz';
   $('#endBtn').hidden=idle;
   $('#revealBtn').hidden=!(phase==='running'||phase==='revealing');
+  const rep=$('#repeatBtn');
+  if(rep) rep.hidden=!(phase==='running'||phase==='revealing');
   if(phase==='lobby'&&current){$('#qText').textContent='—';$('#qMeta').textContent='Aguardando início';$('#opts').innerHTML='';}
 }
 
@@ -458,6 +490,7 @@ $('#testAudioBtn').onclick=()=>{ensureAudio().then(()=>playQuestionAudio(bank[0]
 $('#startBtn').onclick=startQuiz;
 $('#revealBtn').onclick=()=>{ if(phase==='running')reveal(); else advance(); };
 $('#endBtn').onclick=finishQuiz;
+if($('#repeatBtn'))$('#repeatBtn').onclick=repeatQuestion;
 $('#clientUrl').addEventListener('change',updateQR);
 window.addEventListener('beforeunload',()=>{try{peer&&peer.destroy();}catch(e){}});
 
