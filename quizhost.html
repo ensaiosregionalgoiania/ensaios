@@ -150,7 +150,7 @@ let scores = new Map();
 let qIndex = 0;
 
 /* ---------- rede ---------- */
-function makeId(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return 'quiz-'+s;}
+function makeId(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return 'quiz1-'+s;}
 function setStatus(t,bad){const e=$('#status');e.textContent=t;e.className=bad?'status bad':'status';}
 function send(conn,msg){try{if(conn&&conn.open)conn.send(msg);}catch(e){}}
 

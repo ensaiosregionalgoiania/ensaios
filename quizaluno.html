@@ -196,7 +196,7 @@ function wireConn(c){
     $('#joinBtn').disabled=false;
     setJoinMsg('');
     c.send({type:'hello',name:myName});
-    $('#lobbyTitle').textContent='Olá, '+myName;
+    $('#lobbyTitle').textContent='Olá1, '+myName;
     setLobby('Sincronizando o relógio…');
     show('lobby');
     runSync(30);
