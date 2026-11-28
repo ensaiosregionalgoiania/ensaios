@@ -52,15 +52,26 @@
   th:nth-child(2),td:nth-child(2){text-align:left}
   th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
   td.score{font-weight:700;color:var(--ok)}
-  .bar{height:8px;background:#0f1218;border-radius:99px;overflow:hidden;margin-top:10px}
-  .bar>i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s linear}
   .toast{padding:10px 12px;border-radius:10px;background:#0f1218;border:1px solid var(--line);font-size:13px;color:var(--muted);margin-top:10px}
   .toast.warn{border-color:var(--warm);color:var(--warm)}
+
+  /* Contador "responderam / total" — substitui a barra de progresso */
+  .responded{
+    display:flex;align-items:baseline;gap:10px;
+    background:#0f1218;border:1px solid var(--line);border-radius:10px;
+    padding:14px 18px;margin-top:12px;
+    transition:border-color .2s, background .2s;
+  }
+  .responded #respondedCount{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+  .responded .respondedLabel{font-size:13px;color:var(--muted)}
+  .responded.full{border-color:var(--ok);background:rgba(67,224,161,.10)}
+  .responded.full #respondedCount{color:var(--ok)}
+  .responded.full .respondedLabel{color:var(--ok)}
 </style>
 </head>
 <body>
 <header>
-  <h1>QuizSync 1 <span>· anfitrião</span></h1>
+  <h1>QuizSync <span>· anfitrião</span></h1>
   <div id="status" class="status">Conectando…</div>
 </header>
 
@@ -87,7 +98,7 @@
     <textarea id="bank" spellcheck="false"></textarea>
     <p class="hint">
       Cada item: <code>{ q, options:[...], correct, audio:{type,note,chord,notes,beats,ms}, durationSec }</code><br>
-      <code>audio.type</code>: <code>beep</code> · <code>note</code> · <code>chord</code> · <code>sequence</code> · <code>none</code>. <code>durationSec</code> = janela de resposta em segundos.
+      <code>audio.type</code>: <code>beep</code> · <code>note</code> · <code>chord</code> · <code>sequence</code> · <code>none</code>. <code>durationSec</code> = janela de resposta em segundos (informativo; o professor controla o ritmo pelos botões).
     </p>
     <div class="buttons">
       <button id="loadBankBtn">Carregar banco</button>
@@ -101,7 +112,12 @@
     <div class="qbox" id="qText">—</div>
     <div class="qmeta" id="qMeta">Aguardando início</div>
     <div class="opts" id="opts"></div>
-    <div class="bar"><i id="qBar"></i></div>
+
+    <div id="respondedBox" class="responded">
+      <span id="respondedCount">0 / 0</span>
+      <span class="respondedLabel">responderam</span>
+    </div>
+
     <div class="buttons">
       <button id="startBtn" class="primary" disabled>Iniciar quiz</button>
       <button id="nextBtn" hidden>Próxima pergunta</button>
@@ -172,9 +188,10 @@ function onConnection(conn){
     clients.set(conn.peer,{id:conn.peer,conn,name:'Aluno',answers:new Map()});
     send(conn,{type:'welcome'});
     renderPlayers();
+    updateResponded();
   });
   conn.on('data',(m)=>onData(conn,m));
-  conn.on('close',()=>{clients.delete(conn.peer);renderPlayers();});
+  conn.on('close',()=>{clients.delete(conn.peer);renderPlayers();updateResponded();});
   conn.on('error',(e)=>console.warn(e));
 }
 function onData(conn,m){
@@ -230,7 +247,6 @@ function tone(freq,when,dur,type='sine',gain=0.5){
   g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
   o.connect(g).connect(master);o.start(when);o.stop(when+dur+0.05);
 }
-/* Toca o áudio da pergunta AGORA (com 50 ms de folga). Sem agendamento. */
 async function playAudioNow(a){
   await ensureAudio();
   if(!a || !a.type || a.type==='none') return;
@@ -247,6 +263,17 @@ async function playAudioNow(a){
     const ns=a.notes||['C4','E4'];
     ns.forEach((n,i)=>tone(NOTE_FREQ[n]||440,t0+i*ms/ns.length,ms/ns.length,'sine',0.6));
   }
+}
+
+/* ---------- contador de respostas ---------- */
+function updateResponded(){
+  const box = $('#respondedBox');
+  if(!box) return;
+  const total = clients.size;
+  const responded = current ? current.seen.size : 0;
+  $('#respondedCount').textContent = `${responded} / ${total}`;
+  const full = total > 0 && responded >= total;
+  box.classList.toggle('full', full);
 }
 
 /* ---------- fluxo ---------- */
@@ -292,7 +319,8 @@ async function startQuiz(){
   askCurrent();
 }
 
-/* Abre a pergunta atual: envia 'question', toca o som, arma o timer. */
+/* Abre a pergunta atual: envia 'question', toca o som, arma o timer.
+   Sem auto-reveal — o professor decide quando revelar/próxima. */
 function askCurrent(){
   if(qIndex>=bank.length){finishQuiz();return;}
   const q=bank[qIndex];
@@ -305,18 +333,16 @@ function askCurrent(){
     send(c.conn,{type:'question',round:qIndex,index:qIndex,total:bank.length,
       options:q.options.slice(),durationMs});
   }
-  playAudioNow(q.audio);  // toca já — sem sincronia
+  playAudioNow(q.audio);
   renderQuestion(q,durationMs);
-  clearTimeout(current.timer);
-  current.timer=setTimeout(()=>{ if(phase==='running') reveal(); }, durationMs);
+  updateResponded();
+  // sem timer de auto-reveal: professor controla pelos botões
+  current.timer=null;
 }
 
 function renderQuestion(q,durationMs){
   $('#qText').textContent=`${qIndex+1}/${bank.length} · ${q.q}`;
   renderOpts();
-  $('#nextBtn').hidden=true;
-  $('#reopenBtn').hidden=true;
-  $('#repeatBtn').hidden=false;
   $('#startBtn').disabled=true;
   updateButtons();
 }
@@ -328,32 +354,17 @@ function renderOpts(){
     if(a&&a.idx>=0&&a.idx<counts.length)counts[a.idx]++;
   }
   const total=counts.reduce((s,x)=>s+x,0)||1;
-  const totalPlayers=[...clients.values()].length;
-  const elapsed=performance.now()-current.startTime;
-  const left=Math.max(0,Math.ceil((current.durationMs-elapsed)/1000));
+  const left=Math.max(0,Math.ceil((current.durationMs-(performance.now()-current.startTime))/1000));
   $('#qMeta').textContent=
-    `${current.seen.size}/${totalPlayers} responderam · ${left}s restantes · ${phase==='revealing'?'revelado':'recebendo'}`;
+    `${phase==='revealing'?'revelado':'recebendo'} · janela ${Math.round(current.durationMs/1000)}s`;
   $('#opts').innerHTML=q.options.map((o,i)=>{
     const pct=Math.round(100*counts[i]/total);
     const cls=phase==='revealing'?(i===q.correct?' correct':' distractor'):'';
     return `<div class="opt${cls}"><b>${String.fromCharCode(65+i)}</b><div>${esc(o)}</div>
       <div class="count">${counts[i]} (${pct}%)</div></div>`;
   }).join('');
+  updateResponded();
 }
-/* barra de progresso da janela */
-(function barLoop(){
-  requestAnimationFrame(barLoop);
-  if(!current||phase!=='running'){$('#qBar').style.width='0';return;}
-  const p=clamp((performance.now()-current.startTime)/current.durationMs,0,1);
-  $('#qBar').style.width=(p*100).toFixed(2)+'%';
-  // atualiza o "Xs restantes" a cada ~500 ms
-  const left=Math.max(0,Math.ceil((current.durationMs-(performance.now()-current.startTime))/1000));
-  const meta=$('#qMeta');
-  if(meta && phase==='running'){
-    const totalPlayers=[...clients.values()].length;
-    meta.textContent=`${current.seen.size}/${totalPlayers} responderam · ${left}s restantes · recebendo`;
-  }
-})();
 
 /* Reabre respostas: mesma pergunta, nova janela, zera respostas. */
 function reopenAnswers(){
@@ -377,7 +388,7 @@ async function repeatSound(){
 function reveal(){
   if(phase!=='running'||!current)return;
   phase='revealing';
-  clearTimeout(current.timer);
+  if(current.timer)clearTimeout(current.timer);
   computeScores();
   renderPlayers();
   const q=bank[current.idx];
@@ -385,14 +396,15 @@ function reveal(){
     send(c.conn,{type:'reveal',round:current.idx,correct:q.correct});
   }
   renderOpts();
-  $('#nextBtn').hidden=false;
-  $('#repeatBtn').hidden=false;
-  $('#reopenBtn').hidden=false;
+  updateResponded();
   $('#nextBtn').textContent=(qIndex+1>=bank.length)?'Ver classificação':'Próxima pergunta';
   updateButtons();
 }
 function advance(){
-  if(phase!=='revealing')return;
+  if(!current)return;
+  if(phase!=='revealing' && phase!=='running')return;
+  // se ainda estava em 'running', revela primeiro os que faltam, depois avança
+  if(phase==='running') reveal();
   qIndex++;
   if(qIndex>=bank.length){finishQuiz();return;}
   phase='running';
@@ -400,7 +412,7 @@ function advance(){
 }
 function finishQuiz(){
   phase='done';
-  if(current)clearTimeout(current.timer);
+  if(current&&current.timer)clearTimeout(current.timer);
   computeScores();
   const ranking=buildRanking();
   const head='<tr><th>#</th><th>Aluno</th><th>Acertos</th><th>Nota</th></tr>';
@@ -451,14 +463,28 @@ function renderPlayers(){
 }
 function updateButtons(){
   const list=[...clients.values()];
-  const idle=phase==='lobby'||phase==='done';
-  $('#startBtn').disabled=!idle||list.length===0;
-  $('#startBtn').textContent=phase==='done'?'Jogar de novo':'Iniciar quiz';
-  $('#endBtn').hidden=idle;
-  $('#repeatBtn').hidden=idle || !current;
-  $('#reopenBtn').hidden=!(phase==='revealing');
-  $('#nextBtn').hidden=!(phase==='revealing');
-  if(phase==='lobby'&&current){$('#qText').textContent='—';$('#qMeta').textContent='Aguardando início';$('#opts').innerHTML='';}
+  const idle = phase==='lobby' || phase==='done';
+  const inRound = (phase==='running' || phase==='revealing');
+
+  $('#startBtn').disabled = !idle || list.length===0;
+  $('#startBtn').textContent = phase==='done' ? 'Jogar de novo' : 'Iniciar quiz';
+  $('#endBtn').hidden = idle;
+
+  // Botões da rodada: visíveis e clicáveis durante 'running' e 'revealing'
+  $('#nextBtn').hidden = !inRound;
+  $('#repeatBtn').hidden = !inRound;
+  $('#reopenBtn').hidden = !inRound;
+
+  $('#nextBtn').disabled = false;
+  $('#repeatBtn').disabled = false;
+  $('#reopenBtn').disabled = false;
+
+  if(phase==='lobby' && current){
+    $('#qText').textContent='—';
+    $('#qMeta').textContent='Aguardando início';
+    $('#opts').innerHTML='';
+    updateResponded();
+  }
 }
 
 /* ---------- init ---------- */
