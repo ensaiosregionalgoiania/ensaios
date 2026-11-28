@@ -54,8 +54,6 @@
   td.score{font-weight:700;color:var(--ok)}
   .toast{padding:10px 12px;border-radius:10px;background:#0f1218;border:1px solid var(--line);font-size:13px;color:var(--muted);margin-top:10px}
   .toast.warn{border-color:var(--warm);color:var(--warm)}
-
-  /* Contador "responderam / total" — substitui a barra de progresso */
   .responded{
     display:flex;align-items:baseline;gap:10px;
     background:#0f1218;border:1px solid var(--line);border-radius:10px;
@@ -71,7 +69,7 @@
 </head>
 <body>
 <header>
-  <h1>QuizSync 0 <span>· anfitrião</span></h1>
+  <h1>QuizSync <span>· anfitrião · escala de Dó maior</span></h1>
   <div id="status" class="status">Conectando…</div>
 </header>
 
@@ -94,15 +92,17 @@
   </section>
 
   <section class="card wide">
-    <h2>Perguntas (JSON)</h2>
-    <textarea id="bank" spellcheck="false"></textarea>
+    <h2>Configuração da rodada</h2>
     <p class="hint">
-      Cada item: <code>{ q, options:[...], correct, audio:{type,note,chord,notes,beats,ms}, durationSec }</code><br>
-      <code>audio.type</code>: <code>beep</code> · <code>note</code> · <code>chord</code> · <code>sequence</code> · <code>none</code>. <code>durationSec</code> = janela de resposta em segundos (informativo; o professor controla o ritmo pelos botões).
+      A cada rodada o sistema sorteia <b>uma nota da escala de Dó maior</b> (subida e descida, como no app de escalas).
+      Toca a escala inteira e depois a nota sorteada. O aluno deve identificar qual foi a nota.
+    </p>
+    <p class="hint">
+      Alternativas: <b>Dó · Ré · Mi · Fá · Sol · Lá · Si</b> &nbsp;·&nbsp;
+      Rodadas por partida: <b id="totalRoundsLabel">10</b>
     </p>
     <div class="buttons">
-      <button id="loadBankBtn">Carregar banco</button>
-      <button id="testAudioBtn">Testar áudio da 1ª pergunta</button>
+      <button id="testAudioBtn">🔊 Testar áudio (escala + nota sorteada)</button>
     </div>
     <div id="bankMsg" class="toast" hidden></div>
   </section>
@@ -141,30 +141,56 @@ const esc = (s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt = (v,d=0)=>(v==null||!isFinite(v))?'—':v.toFixed(d);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
-const DEFAULT_BANK = [
-  { q:"Qual nota é esta?", options:["Dó (C4)","Ré (D4)","Mi (E4)","Sol (G4)"], correct:0, audio:{type:"note",note:"C4",ms:900}, durationSec:120 },
-  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:0, audio:{type:"chord",chord:["C4","E4","G4"],ms:1000}, durationSec:120 },
-  { q:"Este acorde é maior ou menor?", options:["Maior","Menor"], correct:1, audio:{type:"chord",chord:["A3","C4","E4"],ms:1000}, durationSec:120 },
-  { q:"Quantas batidas você ouviu?", options:["2","3","4","5"], correct:2, audio:{type:"beep",ms:1400,beats:4}, durationSec:120 },
-  { q:"A segunda nota é mais aguda ou mais grave?", options:["Mais aguda","Mais grave"], correct:1, audio:{type:"sequence",notes:["E4","C4"],ms:1200}, durationSec:120 },
-  { q:"Qual intervalo é este?", options:["Terça maior","Quinta justa","Oitava"], correct:1, audio:{type:"sequence",notes:["C4","G4"],ms:1000}, durationSec:120 },
-  { q:"Este é um acorde de Dó maior?", options:["Sim","Não"], correct:1, audio:{type:"chord",chord:["D4","F4","A4"],ms:1000}, durationSec:120 },
-  { q:"A nota é aguda ou grave?", options:["Aguda","Grave"], correct:0, audio:{type:"note",note:"A4",ms:800}, durationSec:120 },
-  { q:"Quantas notas no acorde?", options:["2","3","4"], correct:1, audio:{type:"chord",chord:["C4","E4","G4"],ms:1000}, durationSec:120 },
-  { q:"Ritmo: quantos cliques?", options:["3","4","5","6"], correct:0, audio:{type:"beep",ms:1200,beats:3}, durationSec:120 },
+/* ============================================================
+   VETOR DA ESCALA DE DÓ MAIOR (do arquivo 3, com +1 oitava)
+   ============================================================ */
+const ESCALA_C_MAIOR = [
+  { nota:'C',  oitava:4, dur:'S' }, { nota:'D',  oitava:4, dur:'C' }, { nota:'E',  oitava:4, dur:'C' },
+  { nota:'F',  oitava:4, dur:'C' }, { nota:'G',  oitava:4, dur:'C' }, { nota:'A',  oitava:4, dur:'C' },
+  { nota:'B',  oitava:4, dur:'C' }, { nota:'C',  oitava:5, dur:'S' },
+  { nota:'B',  oitava:4, dur:'C' }, { nota:'A',  oitava:4, dur:'C' }, { nota:'G',  oitava:4, dur:'C' },
+  { nota:'F',  oitava:4, dur:'C' }, { nota:'E',  oitava:4, dur:'C' }, { nota:'D',  oitava:4, dur:'C' },
+  { nota:'C',  oitava:4, dur:'S' }
 ];
 
-const NOTE_FREQ = {"C3":130.81,"D3":146.83,"E3":164.81,"F3":174.61,"G3":196,"A3":220,"B3":246.94,
-  "C4":261.63,"D4":293.66,"E4":329.63,"F4":349.23,"G4":392,"A4":440,"B4":493.88,
-  "C5":523.25,"D5":587.33,"E5":659.25};
+/* Nomes bonitos (português) — usados nas alternativas */
+const NOMES_BONITOS = { 'C':'Dó', 'D':'Ré', 'E':'Mi', 'F':'Fá', 'G':'Sol', 'A':'Lá', 'B':'Si' };
 
+/* As 7 notas da escala (sem repetir a tônica do topo) */
+const NOTAS_ESCALA = ['C','D','E','F','G','A','B'];
+
+/* Frequência a partir de nota + oitava (mesma fórmula do arquivo 3) */
+const SEMITONS = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+const FREQ_C4 = 261.6255653;
+function notaParaFrequencia(nota, oitava){
+  const m = nota.match(/^([A-G])([#b]?)$/);
+  if(!m) throw new Error('Nota inválida: '+nota);
+  const acidente = m[2]==='#'?1:m[2]==='b'?-1:0;
+  const semitom = SEMITONS[m[1]] + acidente;
+  const semitonsDesdeC4 = (oitava - 4) * 12 + semitom;
+  return FREQ_C4 * Math.pow(2, semitonsDesdeC4 / 12);
+}
+
+/* ============================================================
+   CONFIGURAÇÃO DA PARTIDA
+   ============================================================ */
+const TOTAL_ROUNDS = 10;     // número de rodadas por partida
+const DUR_S = 0.9;           // semínima (igual ao arquivo 3)
+const DUR_C = 0.45;          // colcheia (igual ao arquivo 3)
+const PAUSA_ANTES_NOTA = 0.4;
+const DUR_NOTA_SORTEADA = 1.2;
+
+/* ============================================================
+   ESTADO
+   ============================================================ */
 const clients = new Map();          // peerId -> {id,conn,name,answers:Map(idx->{idx})}
 let peer=null, hostId=null, audioCtx=null, master=null;
-let bank = JSON.parse(JSON.stringify(DEFAULT_BANK));
+let questions = [];                 // geradas dinamicamente: [{q, options, correct, audio, durationSec}]
 let phase = 'lobby';                // lobby | running | revealing | done
-let current = null;                 // {idx,durationMs,correct,seen:Set,timer,startTime}
+let current = null;                 // {idx, correct, seen:Set, startTime}
 let scores = new Map();
 let qIndex = 0;
+let ultimaNota = null;              // para não repetir a nota sorteada da rodada anterior
 
 /* ---------- rede ---------- */
 function makeId(){const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return 'quiz-'+s;}
@@ -204,7 +230,7 @@ function onData(conn,m){
     case 'answer':{
       if(!current)return;
       if(current.seen.has(c.id))return;
-      const q=bank[current.idx]; if(!q)return;
+      const q=questions[current.idx]; if(!q)return;
       const idx=Number(m.idx);
       if(!Number.isInteger(idx)||idx<0||idx>=q.options.length)return;
       current.seen.add(c.id);
@@ -239,29 +265,94 @@ async function ensureAudio(){
   }
   if(audioCtx.state!=='running')await audioCtx.resume();
 }
-function tone(freq,when,dur,type='sine',gain=0.5){
-  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type=type;o.frequency.setValueAtTime(freq,when);
-  g.gain.setValueAtTime(0.0001,when);
-  g.gain.exponentialRampToValueAtTime(gain,when+0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
-  o.connect(g).connect(master);o.start(when);o.stop(when+dur+0.05);
+
+/* Timbre de órgão (3 harmônicos + chiff), igual ao arquivo 3 */
+function toneOrgan(freq, quando, duracao){
+  const agora = audioCtx.currentTime + quando;
+  const ganhoMestre = audioCtx.createGain();
+  ganhoMestre.connect(master);
+
+  const ataque = 0.06, release = 0.18, pico = 0.16;
+  const fimSustain = agora + Math.max(duracao - release, ataque);
+
+  ganhoMestre.gain.setValueAtTime(0, agora);
+  ganhoMestre.gain.linearRampToValueAtTime(pico, agora + ataque);
+  ganhoMestre.gain.setValueAtTime(pico, fimSustain);
+  ganhoMestre.gain.linearRampToValueAtTime(0.0001, agora + duracao);
+
+  [ {mult:1,ganho:1.00}, {mult:2,ganho:0.45}, {mult:3,ganho:0.20} ].forEach(h=>{
+    const osc = audioCtx.createOscillator();
+    osc.type='sine';
+    osc.frequency.setValueAtTime(freq*h.mult, agora);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(h.ganho, agora);
+    osc.connect(g); g.connect(ganhoMestre);
+    osc.start(agora); osc.stop(agora + duracao + 0.05);
+  });
+
+  // Chiff sutil
+  const ruido = audioCtx.createBufferSource();
+  const buffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate*0.03), audioCtx.sampleRate);
+  const dados = buffer.getChannelData(0);
+  for(let i=0;i<dados.length;i++){
+    dados[i] = (Math.random()*2-1) * Math.exp(-i/(audioCtx.sampleRate*0.008));
+  }
+  ruido.buffer = buffer;
+  const gRuido = audioCtx.createGain();
+  gRuido.gain.setValueAtTime(0.03, agora);
+  ruido.connect(gRuido); gRuido.connect(ganhoMestre);
+  ruido.start(agora);
 }
-async function playAudioNow(a){
+
+/* Toca a escala completa + nota sorteada. Recebe {nota, oitava} */
+async function tocarEscalaENota(notaSorteada){
   await ensureAudio();
-  if(!a || !a.type || a.type==='none') return;
-  const t0 = audioCtx.currentTime + 0.05;
-  const ms = (a.ms||700)/1000;
-  if(a.type==='beep'){
-    const beats=a.beats||1;
-    for(let i=0;i<beats;i++) tone(1000,t0+i*ms/beats,0.08,'square',0.35);
-  }else if(a.type==='note'){
-    tone(NOTE_FREQ[a.note]||440,t0,ms,'sine',0.6);
-  }else if(a.type==='chord'){
-    (a.chord||['C4','E4','G4']).forEach(n=>tone(NOTE_FREQ[n]||440,t0,ms,'sine',0.35));
-  }else if(a.type==='sequence'){
-    const ns=a.notes||['C4','E4'];
-    ns.forEach((n,i)=>tone(NOTE_FREQ[n]||440,t0+i*ms/ns.length,ms/ns.length,'sine',0.6));
+  let tempo = 0;
+  ESCALA_C_MAIOR.forEach(item=>{
+    const dur = item.dur==='S' ? DUR_S : DUR_C;
+    const freq = notaParaFrequencia(item.nota, item.oitava);
+    toneOrgan(freq, tempo, dur);
+    tempo += dur;
+  });
+  const freqSorteada = notaParaFrequencia(notaSorteada.nota, notaSorteada.oitava);
+  toneOrgan(freqSorteada, tempo + PAUSA_ANTES_NOTA, DUR_NOTA_SORTEADA);
+  return tempo + PAUSA_ANTES_NOTA + DUR_NOTA_SORTEADA + 0.2;
+}
+
+/* Compat: alguns lugares chamam playAudioNow(audioObj) */
+async function playAudioNow(audioObj){
+  if(!audioObj || !audioObj.notaSorteada) return;
+  await tocarEscalaENota(audioObj.notaSorteada);
+}
+
+/* ---------- geração de perguntas ---------- */
+function sortearNotaEscala(){
+  let escolhida;
+  let tentativas = 0;
+  do {
+    escolhida = NOTAS_ESCALA[Math.floor(Math.random()*NOTAS_ESCALA.length)];
+    tentativas++;
+  } while(ultimaNota && escolhida===ultimaNota && tentativas<20);
+  ultimaNota = escolhida;
+  // Oitava em que ela aparece na primeira metade (subida) da escala
+  const item = ESCALA_C_MAIOR.slice(0,7).find(x=>x.nota===escolhida);
+  return { nota: escolhida, oitava: item ? item.oitava : 4 };
+}
+
+function gerarPartida(){
+  questions = [];
+  ultimaNota = null;
+  for(let i=0;i<TOTAL_ROUNDS;i++){
+    const sorteada = sortearNotaEscala();
+    const options = NOTAS_ESCALA.map(n=>NOMES_BONITOS[n]);
+    const correct = NOTAS_ESCALA.indexOf(sorteada.nota);
+    questions.push({
+      q: 'Qual nota foi sorteada?',
+      options,
+      correct,
+      audio: { notaSorteada: sorteada },
+      durationSec: 120
+    });
   }
 }
 
@@ -281,36 +372,21 @@ function computeScores(){
   scores.clear();
   for(const c of clients.values()){
     let correct=0,total=0;
-    for(let i=0;i<bank.length;i++){
+    for(let i=0;i<questions.length;i++){
       const a=c.answers.get(i);
       if(!a)continue;
       total++;
-      if(a.idx===bank[i].correct)correct++;
+      if(a.idx===questions[i].correct)correct++;
     }
     scores.set(c.id,{correct,total});
   }
 }
-function loadBank(){
-  try{
-    const v=JSON.parse($('#bank').value);
-    if(!Array.isArray(v)||!v.length)throw new Error('array vazio');
-    for(const q of v){
-      if(typeof q.q!=='string'||!Array.isArray(q.options)||!q.options.length)throw new Error('pergunta inválida');
-      if(!Number.isInteger(q.correct)||q.correct<0||q.correct>=q.options.length)throw new Error('correct fora do intervalo');
-    }
-    bank=v;qIndex=0;
-    $('#bankMsg').hidden=false;$('#bankMsg').className='toast';
-    $('#bankMsg').textContent=`Banco carregado: ${bank.length} perguntas.`;
-    updateButtons();
-  }catch(e){
-    $('#bankMsg').hidden=false;$('#bankMsg').className='toast warn';
-    $('#bankMsg').textContent='Erro no JSON: '+e.message;
-  }
-}
+
 async function startQuiz(){
   if(!(phase==='lobby'||phase==='done'))return;
   try{await ensureAudio();}catch(e){setStatus('Áudio indisponível: '+e.message,true);return;}
   for(const c of clients.values()) c.answers.clear();
+  gerarPartida();
   computeScores();
   qIndex=0;
   $('#rankCard').hidden=true;
@@ -319,44 +395,38 @@ async function startQuiz(){
   askCurrent();
 }
 
-/* Abre a pergunta atual: envia 'question', toca o som, arma o timer.
-   Sem auto-reveal — o professor decide quando revelar/próxima. */
 function askCurrent(){
-  if(qIndex>=bank.length){finishQuiz();return;}
-  const q=bank[qIndex];
-  const durationMs=clamp((+q.durationSec||120)*1000,5000,600000);
+  if(qIndex>=questions.length){finishQuiz();return;}
+  const q=questions[qIndex];
   current={
-    idx:qIndex, durationMs, correct:q.correct, seen:new Set(),
-    timer:null, startTime:performance.now(),
+    idx:qIndex, correct:q.correct, seen:new Set(),
+    startTime:performance.now(),
   };
   for(const c of clients.values()){
-    send(c.conn,{type:'question',round:qIndex,index:qIndex,total:bank.length,
-      options:q.options.slice(),durationMs});
+    send(c.conn,{type:'question',round:qIndex,index:qIndex,total:questions.length,
+      options:q.options.slice(), durationMs:120000, qText:q.q});
   }
-  playAudioNow(q.audio);
-  renderQuestion(q,durationMs);
+  tocarEscalaENota(q.audio.notaSorteada);
+  renderQuestion(q);
   updateResponded();
-  // sem timer de auto-reveal: professor controla pelos botões
-  current.timer=null;
 }
 
-function renderQuestion(q,durationMs){
-  $('#qText').textContent=`${qIndex+1}/${bank.length} · ${q.q}`;
+function renderQuestion(q){
+  $('#qText').textContent=`${qIndex+1}/${questions.length} · ${q.q}`;
+  $('#roundNo').textContent=`· ${qIndex+1}/${questions.length}`;
   renderOpts();
   $('#startBtn').disabled=true;
   updateButtons();
 }
 function renderOpts(){
-  const q=bank[current.idx];
+  const q=questions[current.idx];
   const counts=new Array(q.options.length).fill(0);
   for(const c of clients.values()){
     const a=c.answers.get(current.idx);
     if(a&&a.idx>=0&&a.idx<counts.length)counts[a.idx]++;
   }
   const total=counts.reduce((s,x)=>s+x,0)||1;
-  const left=Math.max(0,Math.ceil((current.durationMs-(performance.now()-current.startTime))/1000));
-  $('#qMeta').textContent=
-    `${phase==='revealing'?'revelado':'recebendo'} · janela ${Math.round(current.durationMs/1000)}s`;
+  $('#qMeta').textContent = phase==='revealing' ? 'revelado' : 'recebendo respostas';
   $('#opts').innerHTML=q.options.map((o,i)=>{
     const pct=Math.round(100*counts[i]/total);
     const cls=phase==='revealing'?(i===q.correct?' correct':' distractor'):'';
@@ -366,11 +436,10 @@ function renderOpts(){
   updateResponded();
 }
 
-/* Reabre respostas: mesma pergunta, nova janela, zera respostas. */
 function reopenAnswers(){
   if(!current)return;
   if(phase!=='running'&&phase!=='revealing')return;
-  const q=bank[current.idx]; if(!q)return;
+  const q=questions[current.idx]; if(!q)return;
   for(const c of clients.values()) c.answers.delete(current.idx);
   computeScores(); renderPlayers();
   phase='running';
@@ -378,41 +447,37 @@ function reopenAnswers(){
   updateButtons();
 }
 
-/* Repete somente o som, sem mexer nas respostas nem no timer. */
 async function repeatSound(){
   if(!current)return;
-  const q=bank[current.idx]; if(!q)return;
-  await playAudioNow(q.audio);
+  const q=questions[current.idx]; if(!q)return;
+  await tocarEscalaENota(q.audio.notaSorteada);
 }
 
 function reveal(){
   if(phase!=='running'||!current)return;
   phase='revealing';
-  if(current.timer)clearTimeout(current.timer);
   computeScores();
   renderPlayers();
-  const q=bank[current.idx];
+  const q=questions[current.idx];
   for(const c of clients.values()){
     send(c.conn,{type:'reveal',round:current.idx,correct:q.correct});
   }
   renderOpts();
   updateResponded();
-  $('#nextBtn').textContent=(qIndex+1>=bank.length)?'Ver classificação':'Próxima pergunta';
+  $('#nextBtn').textContent=(qIndex+1>=questions.length)?'Ver classificação':'Próxima pergunta';
   updateButtons();
 }
 function advance(){
   if(!current)return;
   if(phase!=='revealing' && phase!=='running')return;
-  // se ainda estava em 'running', revela primeiro os que faltam, depois avança
   if(phase==='running') reveal();
   qIndex++;
-  if(qIndex>=bank.length){finishQuiz();return;}
+  if(qIndex>=questions.length){finishQuiz();return;}
   phase='running';
   askCurrent();
 }
 function finishQuiz(){
   phase='done';
-  if(current&&current.timer)clearTimeout(current.timer);
   computeScores();
   const ranking=buildRanking();
   const head='<tr><th>#</th><th>Aluno</th><th>Acertos</th><th>Nota</th></tr>';
@@ -423,7 +488,7 @@ function finishQuiz(){
         [...clients.values()].filter(c=>!ranking.find(r=>r.id===c.id)).map(c=>esc(c.name)).join(', ')
       }</td></tr>` : '';
   $('#rankTable').innerHTML=head+body+sem;
-  $('#rankRound').textContent=`${bank.length} perguntas · ${ranking.length} aluno(s)`;
+  $('#rankRound').textContent=`${questions.length} perguntas · ${ranking.length} aluno(s)`;
   $('#rankCard').hidden=false;
   for(const c of clients.values()){
     const r=ranking.find(x=>x.id===c.id);
@@ -470,7 +535,6 @@ function updateButtons(){
   $('#startBtn').textContent = phase==='done' ? 'Jogar de novo' : 'Iniciar quiz';
   $('#endBtn').hidden = idle;
 
-  // Botões da rodada: visíveis e clicáveis durante 'running' e 'revealing'
   $('#nextBtn').hidden = !inRound;
   $('#repeatBtn').hidden = !inRound;
   $('#reopenBtn').hidden = !inRound;
@@ -488,11 +552,15 @@ function updateButtons(){
 }
 
 /* ---------- init ---------- */
-$('#bank').value=JSON.stringify(DEFAULT_BANK,null,2);
+$('#totalRoundsLabel').textContent = String(TOTAL_ROUNDS);
 $('#clientUrl').value=defaultClientUrl();
 $('#fileWarn').hidden=location.protocol!=='file:';
-$('#loadBankBtn').onclick=loadBank;
-$('#testAudioBtn').onclick=()=>playAudioNow(bank[0].audio);
+$('#testAudioBtn').onclick=async ()=>{
+  const demo = sortearNotaEscala();
+  await tocarEscalaENota(demo);
+  $('#bankMsg').hidden=false;$('#bankMsg').className='toast';
+  $('#bankMsg').textContent=`Áudio de teste: escala de Dó maior + nota sorteada (${NOMES_BONITOS[demo.nota]}).`;
+};
 $('#startBtn').onclick=startQuiz;
 $('#nextBtn').onclick=advance;
 $('#repeatBtn').onclick=repeatSound;

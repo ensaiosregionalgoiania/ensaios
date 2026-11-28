@@ -74,7 +74,7 @@
 
 <section class="screen" id="join">
   <h1>QuizSync <span>· aluno</span></h1>
-  <p class="muted">Ouça o som do professor e toque na alternativa correta.</p>
+  <p class="muted">Ouça a escala de Dó maior e descubra qual nota foi sorteada.</p>
   <form class="card" id="joinForm" autocomplete="off">
     <label for="name">Seu nome</label>
     <input id="name" maxlength="24" placeholder="ex.: Ana">
@@ -82,7 +82,7 @@
       <label for="host">Código do anfitrião</label>
       <input id="host" placeholder="quiz-xxxxxx" autocapitalize="off" spellcheck="false">
     </div>
-    <div style="margin-top:16px"><button id="joinBtn" type="submit">Entrar 1</button></div>
+    <div style="margin-top:16px"><button id="joinBtn" type="submit">Entrar</button></div>
     <p class="msg" id="joinMsg" style="margin-top:10px"></p>
   </form>
 </section>
@@ -94,8 +94,8 @@
   <div class="card">
     <ol>
       <li>Mantenha esta tela aberta. O som toca no alto-falante do professor.</li>
-      <li>Quando a pergunta aparecer, toque na alternativa certa.</li>
-      <li>Você tem alguns minutos para responder — sem pressa.</li>
+      <li>Você vai ouvir a escala de Dó maior e, no final, uma nota sorteada.</li>
+      <li>Toque na nota que você acha que foi sorteada.</li>
       <li>Ao final você recebe sua nota e classificação.</li>
     </ol>
   </div>
@@ -133,7 +133,7 @@ const fmt = (v,d=0)=>(v==null||!isFinite(v))?'—':v.toFixed(d);
 const params = new URLSearchParams(location.search);
 
 let peer=null, conn=null, myName='';
-let round=null;               // {round, durationMs, options, correct, answered, index, total}
+let round=null;
 let connectTimer=null;
 let lastAnswerIdx=null;
 let barRAF=0;
@@ -204,12 +204,13 @@ function onData(m){
 /* ---------- pergunta ---------- */
 function onQuestion(m){
   round={
-    round:m.round, durationMs:m.durationMs, options:m.options,
-    correct:null, answered:false, index:m.index, total:m.total
+    round:m.round, durationMs:m.durationMs||120000, options:m.options,
+    correct:null, answered:false, index:m.index, total:m.total,
+    startLocal:performance.now()
   };
   lastAnswerIdx=null;
   $('#progress').textContent=`Pergunta ${m.index+1} de ${m.total}`;
-  $('#question').textContent='Ouça o som e toque na resposta';
+  $('#question').textContent = m.qText || 'Ouça a escala e toque na nota sorteada';
   const opts=$('#opts');opts.innerHTML='';
   m.options.forEach((o,i)=>{
     const b=document.createElement('button');
@@ -231,8 +232,6 @@ function barTick(){
   $('#timerBar').style.width=(p*100).toFixed(1)+'%';
   if(p<1)barRAF=requestAnimationFrame(barTick);
 }
-/* startLocal só para animar a barra — sem sincronia com o host. */
-Object.defineProperty(window,'__dummy',{value:0});
 
 function answer(idx){
   if(!round||round.answered)return;
@@ -256,7 +255,7 @@ function onReveal(m){
     if(i===m.correct)b.classList.add('correct');
     else if(lastAnswerIdx!=null && i===lastAnswerIdx)b.classList.add('wrong');
   });
-  if(lastAnswerIdx==null) showFeedback('Tempo esgotado','warm');
+  if(lastAnswerIdx==null) showFeedback('Não respondeu','warm');
   else if(lastAnswerIdx===m.correct) showFeedback('Acertou!','ok');
   else showFeedback('Errou','bad');
 }
